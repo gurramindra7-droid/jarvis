@@ -56,51 +56,16 @@ export const config = {
     // Office files (xlsx/docx/pptx) are zip archives; refuse ones that expand beyond this (zip-bomb guard).
     maxExpandedMb: num(process.env.MAX_EXPANDED_MB, Math.max(300, num(process.env.MAX_FILE_MB, 25) * 25)),
   },
-  // Where original uploads live: 'local' (server disk) or 'gridfs' (MongoDB GridFS in the MONGO_URI
-  // database). Use gridfs on hosts whose disk is wiped on restart (Render free).
-  storageBackend: (process.env.STORAGE_BACKEND || 'local').toLowerCase(),
   ingest: {
     concurrency: num(process.env.INGEST_CONCURRENCY, 1),
-    // Texts embedded per model call. Lower = less peak memory (16 fits a 512 MB instance).
-    embedBatch: Math.max(1, num(process.env.EMBED_BATCH, 16)),
-    // An ingest interrupted this many times (crash, out of memory, restart) is marked failed instead of retried again.
-    maxAttempts: Math.max(1, num(process.env.INGEST_MAX_ATTEMPTS, 2)),
-    // How long to wait for Atlas Vector Search to return a newly written document before giving up.
-    searchableTimeoutMs: num(process.env.SEARCHABLE_TIMEOUT_MS, 60000),
   },
 };
 
-export const VECTOR_STORES = ['chroma', 'atlas'];
-export const STORAGE_BACKENDS = ['local', 'gridfs'];
-const isLocalHost = (uri) => /^mongodb:\/\/([^@/]*@)?(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(:|\/|$)/i.test(uri);
-
-/**
- * Validates configuration. In production every problem is fatal (the server refuses to start with
- * one precise line per problem); in development weak settings only warn.
- */
 export function assertSafeConfig() {
-  const problems = [];
   const s = config.auth.jwtSecret;
-  if (!s || s.length < 32 || /change-me/i.test(s)) {
-    if (config.isProd) problems.push('JWT_SECRET must be a random value of at least 32 characters (e.g. openssl rand -base64 48).');
-    else {
-      console.warn('[config] WARNING: JWT_SECRET is missing or weak. Set a long random value (48+ characters) in server/.env.');
-      if (!s) config.auth.jwtSecret = 'dev-only-insecure-secret-change-me-please';
-    }
-  }
-  if (!VECTOR_STORES.includes(config.vectorStore)) problems.push(`VECTOR_STORE="${config.vectorStore}" is not supported; use one of: ${VECTOR_STORES.join(', ')}.`);
-  if (!STORAGE_BACKENDS.includes(config.storageBackend)) problems.push(`STORAGE_BACKEND="${config.storageBackend}" is not supported; use one of: ${STORAGE_BACKENDS.join(', ')}.`);
-  if (!(config.embeddingDims > 0)) problems.push('EMBEDDING_DIMS must be a positive number.');
-  if (config.isProd) {
-    if (!process.env.MONGO_URI) problems.push('MONGO_URI is not set.');
-    else if (isLocalHost(config.mongoUri)) problems.push('MONGO_URI points to localhost; production needs the hosted database URI.');
-    if (!config.groq.apiKey) problems.push('GROQ_API_KEY is not set, so no question could be answered.');
-  }
-  if (problems.length) {
-    if (config.isProd || !VECTOR_STORES.includes(config.vectorStore) || !STORAGE_BACKENDS.includes(config.storageBackend)) {
-      for (const p of problems) console.error(`[config] FATAL: ${p}`);
-      throw new Error(`Refusing to start: ${problems.length} configuration problem(s). See the [config] FATAL lines above.`);
-    }
-    for (const p of problems) console.warn(`[config] WARNING: ${p}`);
+  if (!s || s.length < 16 || /change-me/i.test(s)) {
+    if (config.isProd) throw new Error('JWT_SECRET must be set to a long random value in production.');
+    console.warn('[config] WARNING: JWT_SECRET is missing or weak. Set a long random value (48+ characters) in server/.env.');
+    if (!s) config.auth.jwtSecret = 'dev-only-insecure-secret-change-me-please';
   }
 }

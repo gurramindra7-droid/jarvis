@@ -9,11 +9,7 @@
     "dev": "node --max-old-space-size=4096 --watch src/index.js",
     "ingest": "node --max-old-space-size=4096 src/scripts/ingestFolder.js",
     "chroma": "node src/scripts/inspectChroma.js",
-    "test": "node tests/run.mjs chroma",
-    "test:atlas": "node tests/run.mjs atlas",
-    "test:all": "node tests/run.mjs chroma && node tests/run.mjs atlas",
-    "smoke": "node scripts/smoke.mjs",
-    "postinstall": "node scripts/prefetch-model.mjs"
+    "test": "node --test --test-concurrency=1 tests/formats.test.js tests/security.test.js tests/platform.test.js tests/migration.test.js"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.1",

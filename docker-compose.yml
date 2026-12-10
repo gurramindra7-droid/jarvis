@@ -22,24 +22,6 @@ services:
     restart: unless-stopped
     ports: ["127.0.0.1:8000:8000"]
     volumes: [chroma_data:/data]
-  # Optional: the same vector search engine as production (MongoDB Atlas Vector Search, $vectorSearch),
-  # for VECTOR_STORE=atlas development and `npm run test:atlas`. Not started by a plain `up`:
-  #   docker compose --profile atlas up -d atlas-local
-  # then in server/.env: MONGO_URI=mongodb://127.0.0.1:27019/company_rag?directConnection=true  VECTOR_STORE=atlas
-  atlas-local:
-    image: mongodb/mongodb-atlas-local:8.0
-    profiles: ["atlas"]
-    restart: unless-stopped
-    ports: ["127.0.0.1:27019:27017"]
-    volumes: [atlas_data:/data/db, atlas_config:/data/configdb]
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/runner", "healthcheck"]
-      interval: 10s
-      timeout: 10s
-      retries: 20
-      start_period: 30s
 volumes:
   mongo_data:
   chroma_data:
-  atlas_data:
-  atlas_config:

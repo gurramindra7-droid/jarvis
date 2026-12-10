@@ -102,25 +102,3 @@ export async function countChunks(collectionName, where) {
   const res = await col.get({ where, include: [] });
   return res.ids.length;
 }
-
-/** Removes chunks of a document that predate versioning (v1 data has no version field). */
-export async function deleteLegacy(collectionName, docId) {
-  const all = await getChunks(collectionName, { where: { docId: String(docId) }, limit: 100000 });
-  const legacy = all.filter((x) => x.metadata.version === undefined).map((x) => x.id);
-  if (legacy.length) await (await getCollection(collectionName)).delete({ ids: legacy });
-}
-
-/** Chroma has no separate search index to build: reachable means ready. */
-export async function indexStatus() {
-  try {
-    await heartbeat();
-    return { status: 'ready' };
-  } catch (e) {
-    return { status: 'unreachable', detail: e.message.slice(0, 120) };
-  }
-}
-
-/** Chroma writes are searchable as soon as upsert returns. */
-export async function waitUntilSearchable() {
-  return true;
-}

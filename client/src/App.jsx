@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './auth/AuthContext.jsx';
 import CinematicIntro, { introSeen } from './intro/CinematicIntro.jsx';
@@ -7,7 +7,6 @@ import AppShell from './layout/AppShell.jsx';
 import AssistantPage from './pages/AssistantPage.jsx';
 import LibraryPage from './pages/LibraryPage.jsx';
 import { Empty, Spinner } from './components/ui.jsx';
-import { getServerState, onServerState, pingServer } from './api/client.js';
 
 // Secondary screens are code-split (the 3D upload scene loads only on the upload page).
 const AccessPage = lazy(() => import('./pages/AccessPage.jsx'));
@@ -36,23 +35,6 @@ function Protected({ perm, children }) {
   return children;
 }
 
-/** Calm notice while the API host wakes from sleep (free hosting tiers sleep when idle). */
-function ServerBanner() {
-  const [state, setState] = useState(getServerState());
-  useEffect(() => onServerState(setState), []);
-  useEffect(() => { pingServer(); }, []); // start waking a sleeping server as early as possible
-  if (state === 'ok') return null;
-  return (
-    <div className={`server-banner ${state}`} role="status" aria-live="polite">
-      {state === 'waking' ? (
-        <><Spinner /> Waking up the server… This can take up to a minute after a quiet period.</>
-      ) : (
-        <>The server is not responding. It may be restarting. <button className="link-btn" onClick={() => pingServer()}>Try again</button></>
-      )}
-    </div>
-  );
-}
-
 export default function App() {
   const [showIntro, setShowIntro] = useState(() => !introSeen());
   const endIntro = useCallback(() => setShowIntro(false), []);
@@ -77,7 +59,6 @@ export default function App() {
         <Route path="*" element={<Navigate to={session ? '/app' : '/login'} replace />} />
       </Routes>
       {showIntro && <CinematicIntro onDone={endIntro} />}
-      <ServerBanner />
     </>
   );
 }

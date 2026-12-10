@@ -66,7 +66,7 @@ export async function storeUpload(ctx, { buffer, relativePath, originalName }, a
     existing.storageKey = await saveFile(companyId, buffer, ext);
     existing.set({
       version: existing.version + 1, sha256, size: buffer.length, mimeType: FORMATS[ext].mime,
-      status: 'queued', error: undefined, errorCode: undefined, ingestAttempts: 0, uploadedBy: existing.uploadedBy || ctx.user._id,
+      status: 'queued', error: undefined, uploadedBy: existing.uploadedBy || ctx.user._id,
     });
     await existing.save();
     await deleteFile(oldKey);

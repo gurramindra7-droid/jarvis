@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import bcrypt from 'bcryptjs';
-import { setup, teardown, client, mongoose, fakeEmbed, llmCalls, waitSearchable } from './helpers.js';
+import { setup, teardown, client, mongoose, fakeEmbed, llmCalls } from './helpers.js';
 import { runMigrations } from '../src/migrations.js';
 import { addChunks } from '../src/rag/vectorStore.js';
 import { hashInviteCode } from '../src/services/invites.js';
@@ -21,7 +21,6 @@ describe('v1 -> RAG 2.O migration', () => {
     await db.collection('chats').insertOne({ user: userId, company: companyId, question: 'old q', answer: 'old a', grounded: true, sources: [], createdAt: new Date() });
     const text = 'The legacy handbook says the office closes at 6pm on Fridays.';
     await addChunks(`company_${companyId}`, { ids: [`${docId}_0`], embeddings: [fakeEmbed(`HR/handbook.txt\n${text}`)], documents: [text], metadatas: [{ docId: String(docId), path: 'HR/handbook.txt', chunkIndex: 0 }] });
-    await waitSearchable(`company_${companyId}`, fakeEmbed(`HR/handbook.txt\n${text}`), docId); // Atlas indexes asynchronously
     // Invites from before the approval workflow (no status field) with the old unique code index.
     await db.collection('invites').dropIndex('codeHash_1');
     await db.collection('invites').createIndex({ codeHash: 1 }, { unique: true });

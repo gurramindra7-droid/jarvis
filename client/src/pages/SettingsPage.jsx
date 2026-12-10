@@ -385,16 +385,7 @@ function Integrations() {
         <div className="integ-list">
           <Row icon="chat" title={`Answer generation · ${info.llm.provider}`} value={info.llm.model} ok={info.llm.configured} okText="API key set" badText="API key missing" />
           <Row icon="layers" title={`Embeddings · ${info.embeddings.provider}`} value={`${info.embeddings.model} (${info.embeddings.precision})`} />
-          <Row icon="core" title={`Vector index · ${info.vectorStore.provider}`}
-            value={info.vectorStore.index === 'building' ? 'Index is building: new documents become searchable when it is ready'
-              : info.vectorStore.index === 'missing' ? 'Index does not exist yet: see deploy/RENDER_VERCEL.md, section 2'
-              : info.vectorStore.index === 'failed' ? 'Index build failed: recreate it in Atlas'
-              : 'Searches are restricted to each company and each person\'s documents'}
-            ok={info.vectorStore.connected && (info.vectorStore.index || 'ready') === 'ready'}
-            okText="Ready" badText={!info.vectorStore.connected ? 'Unreachable' : info.vectorStore.index === 'building' ? 'Building' : info.vectorStore.index === 'missing' ? 'Missing' : 'Not ready'} />
-          {info.storage && <Row icon="folder" title={`Original files · ${info.storage.backend === 'gridfs' ? 'MongoDB GridFS' : 'Server disk'}`}
-            value={info.storage.durable ? 'Kept in the database: survives restarts and redeploys' : 'Kept on the server disk: lost if the host resets its disk'}
-            ok={info.storage.durable} okText="Durable" badText="Local disk" />}
+          <Row icon="core" title={`Vector index · ${info.vectorStore.provider}`} value="One isolated collection per company" ok={info.vectorStore.connected} badText="Unreachable" />
           <Row icon="inbox" title="Email delivery" value={info.email.note} ok={info.email.configured} />
         </div>
       </div>
