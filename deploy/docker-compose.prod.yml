@@ -1,0 +1,61 @@
+# Production stack for one server:  cd deploy && docker compose -f docker-compose.prod.yml up -d --build
+# Only Caddy is reachable from the internet (ports 80/443). MongoDB, ChromaDB and the API stay private.
+name: rag-prod
+services:
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  chroma:
+    # Pin this to the exact 1.x tag you test with locally (docker image ls chromadb/chroma).
+    image: chromadb/chroma:latest
+    restart: unless-stopped
+    volumes: [chroma_data:/data]
+
+  api:
+    build: ../server
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      MONGO_URI: mongodb://mongo:27017/company_rag
+      CHROMA_HOST: chroma
+      CHROMA_PORT: "8000"
+      CHROMA_SSL: "false"
+      TRUST_PROXY: "true"
+      COOKIE_SECURE: "true"
+      CLIENT_ORIGIN: https://${DOMAIN}
+      STORAGE_DIR: storage
+    volumes: [uploads:/app/storage]
+    depends_on:
+      mongo: { condition: service_healthy }
+      chroma: { condition: service_started }
+
+  web:
+    build:
+      context: ../client
+      dockerfile: ../deploy/web.Dockerfile
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api]
+
+volumes:
+  mongo_data:
+  chroma_data:
+  uploads:
+  caddy_data:
+  caddy_config:

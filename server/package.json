@@ -1,0 +1,46 @@
+{
+  "name": "company-rag-server",
+  "version": "1.0.0",
+  "description": "Express + MongoDB + ChromaDB + Groq RAG backend",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node --max-old-space-size=4096 src/index.js",
+    "dev": "node --max-old-space-size=4096 --watch src/index.js",
+    "ingest": "node --max-old-space-size=4096 src/scripts/ingestFolder.js",
+    "chroma": "node src/scripts/inspectChroma.js",
+    "test": "node tests/run.mjs chroma",
+    "test:atlas": "node tests/run.mjs atlas",
+    "test:all": "node tests/run.mjs chroma && node tests/run.mjs atlas",
+    "smoke": "node scripts/smoke.mjs",
+    "postinstall": "node scripts/prefetch-model.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.1",
+    "bcryptjs": "^3.0.3",
+    "chromadb": "^3.5.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^17.2.0",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "groq-sdk": "^1.6.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.0",
+    "mongoose": "^9.11.3",
+    "multer": "^2.4.0",
+    "pdf-parse": "^2.4.5"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.1"
+  },
+  "overrides": {
+    "uuid": "11.1.1"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}
