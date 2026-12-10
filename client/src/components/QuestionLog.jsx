@@ -116,11 +116,7 @@ export default function QuestionLog({ stats, window: win }) {
                                 </tbody>
                               </table>
                             ) : <p className="muted small">{statusOf(c) === 'no_match' ? 'Nothing in the documents this person can access was similar enough, so the model was not called.' : 'No sources were cited.'}</p>}
-                            {c.retrievalMode === 'document'
-                              ? <p className="faint small" style={{ marginTop: 8 }}>The question named this file, so {c.retrieval?.length || 0} passages were read from it directly (still limited to documents this person can read).</p>
-                              : c.retrieval?.length > 0
-                                ? <p className="faint small" style={{ marginTop: 8 }}>{c.retrieval.filter((r) => r.passed).length} of {c.retrieval.length} retrieved passages passed the threshold.</p>
-                                : <p className="faint small" style={{ marginTop: 8 }}>The search returned no passages{c.scopeSize ? ` from the ${c.scopeSize} document${c.scopeSize === 1 ? '' : 's'} this person can read` : ''}. If the documents should match, check that they are searchable (Settings → Integrations).</p>}
+                            {c.retrieval?.length > 0 && <p className="faint small" style={{ marginTop: 8 }}>{c.retrieval.filter((r) => r.passed).length} of {c.retrieval.length} retrieved passages passed the threshold.</p>}
                           </div>
                         </div>
                       </td>

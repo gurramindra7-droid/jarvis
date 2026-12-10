@@ -116,17 +116,15 @@ router.post('/ask', async (req, res) => {
       onToken: (t) => send('token', t),
     } : {});
   } catch (err) {
-    const code = err.code && /^provider_/.test(err.code) ? err.code : 'internal';
-    console.error(`[chat] [${req.id}] answer failed (${code}):`, err.status || '', err.message);
+    console.error('[chat] answer failed:', err.message);
     // Record the failure for operational insights (no question text or document content).
-    await audit(req, 'chat.failed', { type: 'conversation', id: conversation._id }, { outcome: 'failure', meta: { reason: err.userMessage ? 'provider' : 'internal', code, requestId: req.id } });
-    const msg = err.userMessage || 'The assistant could not answer right now because of a server error. Please try again.';
-    const status = code === 'provider_busy' ? 429 : code === 'internal' ? 500 : 502;
+    await audit(req, 'chat.failed', { type: 'conversation', id: conversation._id }, { outcome: 'failure', meta: { reason: err.userMessage ? 'provider' : 'internal' } });
+    const msg = err.userMessage || 'The assistant could not answer right now. Please try again.';
     if (streaming) {
-      send('error', { error: msg, code, requestId: req.id });
+      send('error', { error: msg });
       return res.end();
     }
-    return res.status(status).json({ error: msg, code, requestId: req.id });
+    return res.status(502).json({ error: msg });
   }
 
   const { diagnostics, ...answer } = result;

@@ -6,10 +6,9 @@ function client() {
   if (!config.groq.apiKey) {
     const e = new Error('GROQ_API_KEY is not set');
     e.userMessage = 'The answer service is not configured. Ask your administrator to set GROQ_API_KEY.';
-    e.code = 'provider_auth';
     throw e;
   }
-  if (!groq) groq = new Groq({ apiKey: config.groq.apiKey, timeout: 60000, maxRetries: 2 });
+  if (!groq) groq = new Groq({ apiKey: config.groq.apiKey });
   return groq;
 }
 
@@ -39,43 +38,8 @@ export function buildMessages(question, contexts, history = []) {
   ];
 }
 
-/**
- * Gives a provider failure a user-safe message and a failure code (provider_busy, provider_auth,
- * provider_unreachable, provider_error). Never includes the key or the request content.
- */
-export function classifyProviderError(e) {
-  if (e.userMessage) return e;
-  const status = e.status ?? e.response?.status;
-  const text = `${e.name || ''} ${e.code || ''} ${e.message || ''}`;
-  if (status === 429) {
-    e.code = 'provider_busy';
-    e.userMessage = 'The AI provider is busy right now (rate limit reached). Try again in a minute.';
-  } else if (status === 401 || status === 403) {
-    e.code = 'provider_auth';
-    e.userMessage = "The AI provider rejected the server's API key. Ask your administrator to check GROQ_API_KEY.";
-  } else if (status === 400 || status === 404) {
-    e.code = 'provider_config';
-    e.userMessage = 'The AI provider rejected the request (model or settings). Ask your administrator to check GROQ_MODEL.';
-  } else if (status >= 500 || /timeout|timed out|ETIMEDOUT|ECONN|ENOTFOUND|EAI_AGAIN|socket|fetch failed|Connection/i.test(text)) {
-    e.code = 'provider_unreachable';
-    e.userMessage = 'The AI provider could not be reached or is having problems. Try again shortly.';
-  } else {
-    e.code = 'provider_error';
-    e.userMessage = 'The AI provider could not produce an answer. Try again shortly.';
-  }
-  return e;
-}
-
 /** Generate a grounded answer. Calls onToken(text) for each streamed piece when provided. */
-export async function generate(messages, opts = {}) {
-  try {
-    return await generateRaw(messages, opts);
-  } catch (e) {
-    throw classifyProviderError(e);
-  }
-}
-
-async function generateRaw(messages, { onToken } = {}) {
+export async function generate(messages, { onToken } = {}) {
   const params = { model: config.groq.model, messages, temperature: 0, max_completion_tokens: 1024 };
   if (!onToken) {
     const completion = await client().chat.completions.create(params);

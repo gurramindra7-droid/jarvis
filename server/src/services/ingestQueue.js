@@ -67,7 +67,7 @@ function pump() {
 async function processDoc(id) {
   const claimed = await Document.findOneAndUpdate(
     { _id: id, status: { $in: ['uploaded', 'queued', 'processing', 'failed'] } },
-    { status: 'processing', progress: 0, $inc: { ingestAttempts: 1 }, $unset: { error: 1, errorCode: 1 } },
+    { status: 'processing', progress: 0, $unset: { error: 1 } },
     { returnDocument: 'after' }
   );
   if (!claimed) return;
@@ -81,9 +81,7 @@ async function processDoc(id) {
       ? err.message
       : err.userMessage || 'Processing failed. Try again, or contact your administrator if it keeps failing.';
     if (!(err instanceof IngestError)) console.error(`[ingest] ${id} failed:`, err);
-    else console.warn(`[ingest] ${id} failed (${err.code}): ${err.message}`);
-    const errorCode = err instanceof IngestError ? err.code : 'internal';
-    const failed = await Document.updateOne({ _id: id, version }, { status: 'failed', error: message, errorCode, stage: null, ingestAttempts: 0 });
+    const failed = await Document.updateOne({ _id: id, version }, { status: 'failed', error: message });
     if (failed.modifiedCount) await notifyOutcome(id, false);
   }
 }
@@ -94,32 +92,12 @@ export function whenIdle() {
   return new Promise((r) => idleWaiters.push(r));
 }
 
-export const INTERRUPTED_MESSAGE = 'Processing stopped before it finished, more than once (the server ran out of memory or restarted). Retry, or upload a smaller file.';
-
-/**
- * Called at startup. Documents left "processing" were interrupted (crash, out-of-memory kill,
- * restart): they are retried, unless they already were interrupted INGEST_MAX_ATTEMPTS times, in
- * which case they end as a retryable "failed" instead of looping (or staying "processing") forever.
- */
 export async function resumePending() {
-  const docs = await Document.find({ status: { $in: ['uploaded', 'queued', 'processing'] } }, '_id status ingestAttempts version').select('+storageKey').lean();
-  let resumed = 0;
-  let gaveUp = 0;
+  const docs = await Document.find({ status: { $in: ['uploaded', 'queued', 'processing'] } }, '_id').select('+storageKey').lean();
   for (const d of docs) {
     if (!d.storageKey) continue;
-    if (d.status === 'processing' && (d.ingestAttempts || 0) >= config.ingest.maxAttempts) {
-      const r = await Document.updateOne({ _id: d._id, version: d.version, status: 'processing' },
-        { status: 'failed', error: INTERRUPTED_MESSAGE, errorCode: 'interrupted', stage: null, ingestAttempts: 0 });
-      if (r.modifiedCount) {
-        gaveUp++;
-        await notifyOutcome(d._id, false);
-      }
-      continue;
-    }
     await Document.updateOne({ _id: d._id }, { status: 'queued' });
     enqueue(d._id);
-    resumed++;
   }
-  if (resumed) console.log(`[ingest] resumed ${resumed} pending document(s)`);
-  if (gaveUp) console.warn(`[ingest] marked ${gaveUp} repeatedly interrupted document(s) as failed`);
+  if (docs.length) console.log(`[ingest] resumed ${docs.length} pending document(s)`);
 }

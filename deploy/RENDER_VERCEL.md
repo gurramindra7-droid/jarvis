@@ -44,7 +44,7 @@ New → Web Service → connect the `RAG` repo.
 |---|---|
 | Root Directory | `server` |
 | Runtime | Node |
-| Build Command | `npm ci --omit=dev` (also caches the embedding model into the build, so restarts don't re-download it) |
+| Build Command | `npm ci --omit=dev` |
 | Start Command | `node --max-old-space-size=400 src/index.js` |
 | Instance type | Free |
 | Health Check Path | `/api/health` |
@@ -65,14 +65,8 @@ EMBEDDING_MODEL=Xenova/all-MiniLM-L6-v2
 EMBEDDING_DTYPE=q8
 MAX_FILE_MB=10
 INGEST_CONCURRENCY=1
-STORAGE_BACKEND=gridfs     (originals in MongoDB: Render's disk is wiped on every restart)
-EMBED_BATCH=16
 ```
-The server refuses to start (one `[config] FATAL` / `[startup] FATAL` line per problem) if a required
-variable is missing or wrong. **Use a separate database for local development**: a laptop pointed at this
-database with a different `VECTOR_STORE` would process production uploads into its own vector store.
-Deploy, then open `https://rag2o-api.onrender.com/api/health` → `{"mongo":true,"chroma":true,"vectors":{"backend":"atlas","index":"ready"},"storage":"gridfs",…}`.
-`index` must be `ready` (it is `building` for about a minute after the first start, `missing` if it could not be created).
+Deploy, then open `https://rag2o-api.onrender.com/api/health` → `{"mongo":true,"chroma":true}` ("chroma" = the vector store, Atlas in this setup).
 
 ## 5. Vercel (frontend)
 1. In `client/vercel.json` replace `rag2o-api.onrender.com` with your Render URL, commit, push.
@@ -84,17 +78,9 @@ Deploy, then open `https://rag2o-api.onrender.com/api/health` → `{"mongo":true
 Render → Environment → set `CLIENT_ORIGIN` to the Vercel URL → save (redeploys).
 Open the Vercel URL → **New company** → upload a document → ask a question.
 
-## 7. After every deploy: smoke test
-Create a test account (manager or admin) in a test company once, then after each deploy run, from `server/`:
-```bash
-SMOKE_EMAIL=... SMOKE_PASSWORD=... npm run smoke -- https://YOUR-APP.vercel.app
-```
-It checks health, signs in, uploads a tiny file, waits until it is searchable, asks about it, expects a cited answer and deletes the file.
-
 ## Free-tier limits to know
 - **Cold start:** Render free sleeps after 15 min idle; the first request takes ~1 minute (plus loading the embedding model). Open the site a few minutes before a demo or interview.
-- **Uploaded originals:** Render's free disk is wiped on restart/redeploy, so set `STORAGE_BACKEND=gridfs` (originals are kept in Atlas, counted against its 512 MB). Files uploaded before the switch that were only on Render's disk must be uploaded again.
-- **512 MB RAM:** with `EMBED_BATCH=16` a 10 MB text PDF peaks around 310 MB and a 60,000-row spreadsheet around 210 MB (measured with `scripts/measure-ingest-memory.mjs`). If an ingest is killed twice it ends as "failed" with a retry button instead of staying "processing".
-- **Cold start:** the web app shows "Waking up the server…" and retries safe requests automatically for about a minute.
+- **Uploaded originals are temporary:** Render's free disk is wiped on restart/redeploy. Questions and citations keep working (text and vectors live in Atlas/Chroma), but **Download** of the original file stops working after a restart. Let indexing finish before leaving.
+- **512 MB RAM:** very large PDFs/spreadsheets can crash indexing. Keep MAX_FILE_MB small. If logs show "out of memory", this stack needs a bigger instance (see DEPLOY.md for the single-server option).
 - **Uploads through Vercel:** test one ~5 MB file after deploying. If large uploads fail with 413, lower MAX_FILE_MB.
 - **Chroma Cloud** starts with $5 of free credit — plenty for a demo.

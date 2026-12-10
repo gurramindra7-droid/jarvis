@@ -44,20 +44,7 @@ Stop: `Ctrl+C` in both terminals, then `docker compose down` (data is kept; `doc
 Run the tests (needs MongoDB on 27018 and ChromaDB on 8000, i.e. `docker compose up -d`; uses a separate `rag2o_test` database and temporary storage):
 
 ```bash
-cd server && npm test            # vector backend: ChromaDB
-```
-
-The same suite runs against MongoDB Atlas Vector Search (what production uses) with the local `atlas-local` container:
-
-```bash
-docker compose --profile atlas up -d atlas-local
-cd server && npm run test:atlas  # or: npm run test:all (both backends)
-```
-
-After every deploy, run the smoke test against the live site (see TROUBLESHOOTING.md):
-
-```bash
-cd server && SMOKE_EMAIL=... SMOKE_PASSWORD=... npm run smoke -- https://your-app.vercel.app
+cd server && npm test
 ```
 
 ## First use
@@ -117,10 +104,9 @@ The cookie is a signed JWT carrying a random session id; a server-side `Session`
 For every question (`server/src/rag/pipeline.js → answerQuestion`):
 
 1. `retrievalScope(ctx)` reads from MongoDB the ids and current indexed versions of documents this user may read.
-2. The vector store is queried with the scope as a filter (`docId $in scope`; Chroma: the company's own collection, Atlas: `collectionName` + `docId` filter fields of the index), so filtering happens inside the vector search, before ranking.
+2. ChromaDB is queried in the company's own collection with `where: { docId: { $in: scope } }`, so filtering happens inside the vector search, before ranking.
 3. Every hit is checked again against the scope and the document's current `indexedVersion` (stale or replaced vectors are dropped).
 4. Hits below `MIN_SIMILARITY` are dropped. If nothing remains, the LLM is **not called** and the user gets "not enough evidence".
-   Exception: when the question names a document in the user's scope ("summarise 2027_Syllabus.pdf", "what's in my resume"), passages from that document (its indexed version only, same scope and version checks) are used even below the threshold, because the user asked about that file explicitly. Names are matched only against scope documents, so a file the user cannot read can never be targeted (`server/src/rag/targeting.js`).
 5. Only the remaining authorized chunks are sent to Groq. Earlier turns of the conversation are only included if every document they cited is still authorized.
 6. Citations are built only from those chunks. When a conversation is reopened, citations to documents the user can no longer read are replaced by "Source not available". Opening a citation calls `/documents/:id/preview`, which is authorized again.
 
@@ -160,7 +146,7 @@ All state-changing requests require the header `x-rag-csrf: 1`.
 
 ## Configuration
 
-See `server/.env.example`. Required: `GROQ_API_KEY`, `JWT_SECRET`. In production also set `NODE_ENV=production`, `COOKIE_SECURE=true` (HTTPS), `CLIENT_ORIGIN`, and `TRUST_PROXY=true` behind a reverse proxy. Original files are kept in `STORAGE_DIR` (default `server/storage`, git-ignored) or, with `STORAGE_BACKEND=gridfs`, in MongoDB GridFS (use this on hosts with an ephemeral disk). In production the server refuses to start on a localhost `MONGO_URI`, a weak `JWT_SECRET`, a missing `GROQ_API_KEY`, an unknown `VECTOR_STORE`/`STORAGE_BACKEND`, an Atlas index with the wrong dimension, or a database indexed with a different vector store. Operators: see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+See `server/.env.example`. Required: `GROQ_API_KEY`, `JWT_SECRET`. In production also set `NODE_ENV=production`, `COOKIE_SECURE=true` (HTTPS), `CLIENT_ORIGIN`, and `TRUST_PROXY=true` behind a reverse proxy. Original files are kept in `STORAGE_DIR` (default `server/storage`, git-ignored); back it up with MongoDB and the Chroma volume.
 
 ## Command-line tools
 
@@ -184,5 +170,5 @@ npm run chroma -- <collection> 5        # show stored chunks
 - Company administrators can read every document in their company and see all questions in Retrieval Insights. This is by design.
 - An answer that was already shown to a user keeps its text after their access is revoked; only its citations are redacted.
 - Embeddings are English-focused (all-MiniLM-L6-v2). Changing `EMBEDDING_MODEL` requires re-indexing every document.
-- No OCR (scanned PDFs fail with a clear "looks scanned" reason; options are evaluated in TROUBLESHOOTING.md), no `.xls`, no SSO/MFA, no password change, and no email delivery (invite codes are shown once to the issuer/approver; notifications are in-app only). Email addresses can't be changed because there is no verification flow.
-- The theme preference (light, dark, system) is stored per device, not per account.
+- No OCR, no `.xls`, no SSO/MFA, no password change, and no email delivery (invite codes are shown once to the issuer/approver; notifications are in-app only). Email addresses can't be changed because there is no verification flow.
+- Light theme is not available; the app is dark (graphite) only.

@@ -144,31 +144,7 @@ function cellText(v) {
 
 // Streaming reader: large workbooks are parsed row by row instead of loading the whole model
 // (the full in-memory model needs >2 GB for a ~30 MB workbook).
-// ExcelJS's streaming reader needs the workbook (sheet names), its relationships and the shared
-// strings before the worksheets. Excel writes them first, but some generators (including ExcelJS
-// itself) put xl/workbook.xml last, which made the reader crash. Such files are repacked in the
-// required order; others are streamed untouched.
-const XLSX_FIRST = ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/sharedStrings.xml', 'xl/styles.xml'];
-export async function normalizeXlsxOrder(buffer) {
-  const zip = await JSZip.loadAsync(buffer);
-  const names = Object.keys(zip.files);
-  const firstSheet = names.findIndex((n) => n.startsWith('xl/worksheets/') && n.endsWith('.xml'));
-  const late = XLSX_FIRST.some((n) => names.includes(n) && firstSheet >= 0 && names.indexOf(n) > firstSheet);
-  if (!late) return buffer;
-  const out = new JSZip();
-  const ordered = [...XLSX_FIRST.filter((n) => zip.files[n]), ...names.filter((n) => !XLSX_FIRST.includes(n))];
-  for (const n of ordered) {
-    const f = zip.files[n];
-    if (f.dir) continue;
-    out.file(n, await f.async('nodebuffer'));
-  }
-  return out.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 1 } });
-}
-
-const XLSX_BLOCK_ROWS = 500;
-
 async function fromXlsx(buffer, opts) {
-  buffer = await normalizeXlsxOrder(buffer);
   const reader = new ExcelJS.stream.xlsx.WorkbookReader(Readable.from(buffer), {
     sharedStrings: 'cache', hyperlinks: 'ignore', styles: 'ignore', worksheets: 'emit', entries: 'emit',
   });
@@ -179,34 +155,17 @@ async function fromXlsx(buffer, opts) {
   for await (const ws of reader) {
     index++;
     const name = ws.name || `Sheet ${index}`;
-    // Rows are segmented in blocks so a large sheet is never held in memory all at once (peak memory
-    // matters on 512 MB hosts). Every block repeats the header row, like every segment does.
-    let header = null;
-    let block = [];
-    let rowCount = 0;
-    const flushBlock = () => {
-      if (!block.length) return;
-      for (const seg of tableSegments([header, ...block], name, 1, opts.chunkSize)) segments.push(seg);
-      block = [];
-    };
+    const rows = [];
     for await (const row of ws) {
       const values = Array.isArray(row.values) ? row.values : [];
       const cells = [];
       for (let c = 1; c < values.length; c++) cells.push(cellText(values[c]).replace(/\s+/g, ' ').trim());
-      if (!cells.some((c) => c !== '')) continue;
-      if (!header) {
-        header = { n: row.number, cells };
-        continue;
-      }
-      block.push({ n: row.number, cells });
-      rowCount++;
-      if (block.length >= XLSX_BLOCK_ROWS) flushBlock();
+      if (cells.some((c) => c !== '')) rows.push({ n: row.number, cells });
     }
-    if (!header) continue;
-    if (!rowCount) segments.push(...tableSegments([header], name, 1, opts.chunkSize));
-    flushBlock();
+    if (!rows.length) continue;
     sheets.push(name);
-    totalRows += rowCount;
+    totalRows += Math.max(rows.length - 1, 0);
+    for (const seg of tableSegments(rows, name, 1, opts.chunkSize)) segments.push(seg);
   }
   return { segments, stats: { sheets, rows: totalRows } };
 }

@@ -9,7 +9,6 @@ export const vectorBackend = config.vectorStore === 'atlas' ? 'atlas' : 'chroma'
 
 export const createChromaClient = chroma.createChromaClient;
 export const initVectorStore = () => (impl.init ? impl.init() : Promise.resolve());
-export const resetVectorStore = () => impl.resetInit?.();
 export const getCollection = (...a) => impl.getCollection(...a);
 export const addChunks = (...a) => impl.addChunks(...a);
 export const deleteWhere = (...a) => impl.deleteWhere(...a);
@@ -18,9 +17,6 @@ export const search = (...a) => impl.search(...a);
 export const heartbeat = (...a) => impl.heartbeat(...a);
 export const getChunks = (...a) => impl.getChunks(...a);
 export const countChunks = (...a) => impl.countChunks(...a);
-export const deleteLegacy = (...a) => impl.deleteLegacy(...a);
-export const indexStatus = (...a) => impl.indexStatus(...a);
-export const waitUntilSearchable = (...a) => impl.waitUntilSearchable(...a);
 
 /** Builds a `where` that only matches the given document ids (same shape for both backends). */
 export function docScopeWhere(docIds) {

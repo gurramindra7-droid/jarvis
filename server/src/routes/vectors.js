@@ -126,7 +126,7 @@ router.get('/queries', async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 25, 100);
   const offset = Math.max(Number(req.query.offset) || 0, 0);
   const [items, total] = await Promise.all([
-    Chat.find(filter, 'user question answer status grounded feedback sources.n sources.title sources.path sources.page sources.sheet sources.slide sources.score retrieval retrievalMode scopeSize topScore threshold model timings createdAt')
+    Chat.find(filter, 'user question answer status grounded feedback sources.n sources.title sources.path sources.page sources.sheet sources.slide sources.score retrieval topScore threshold model timings createdAt')
       .sort({ createdAt: -1 }).skip(offset).limit(limit).populate('user', 'name email').lean(),
     Chat.countDocuments(filter),
   ]);

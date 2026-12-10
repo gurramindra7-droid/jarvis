@@ -21,11 +21,9 @@ const documentSchema = new mongoose.Schema(
     version: { type: Number, default: 1 },
     status: { type: String, enum: DOC_STATUSES, default: 'uploaded', index: true },
     error: String, // user-safe message only
-    errorCode: String, // machine-readable failure class (no_text, file_missing, parse_failed, interrupted, not_searchable, internal)
-    ingestAttempts: { type: Number, default: 0 }, // processing runs started for the current version (crash/restart detection)
     chunkCount: { type: Number, default: 0 },
     progress: { type: Number, default: 0 }, // 0–100 while processing
-    stage: { type: String, enum: ['extracting', 'embedding', 'finalizing', 'verifying', null], default: null },
+    stage: { type: String, enum: ['extracting', 'embedding', 'finalizing', null], default: null },
     chunkTotal: Number, // chunks to embed for the version being processed
     indexedVersion: Number, // version currently searchable in ChromaDB
     indexedAt: Date,

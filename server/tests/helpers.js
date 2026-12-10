@@ -6,13 +6,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 
 process.env.NODE_ENV = 'test';
-// TEST_VECTOR_STORE=atlas runs the same suite against MongoDB Atlas Vector Search, using the local
-// atlas-local container (docker compose --profile atlas up -d atlas-local) unless TEST_MONGO_URI is set.
-const atlas = (process.env.TEST_VECTOR_STORE || 'chroma') === 'atlas';
-process.env.VECTOR_STORE = atlas ? 'atlas' : 'chroma';
-process.env.MONGO_URI = process.env.TEST_MONGO_URI || (atlas ? 'mongodb://127.0.0.1:27019/rag2o_test?directConnection=true' : 'mongodb://127.0.0.1:27018/rag2o_test');
-process.env.STORAGE_BACKEND = process.env.TEST_STORAGE_BACKEND || 'local';
-process.env.SEARCHABLE_TIMEOUT_MS = process.env.SEARCHABLE_TIMEOUT_MS || '90000';
+process.env.MONGO_URI = process.env.TEST_MONGO_URI || 'mongodb://127.0.0.1:27018/rag2o_test';
 process.env.STORAGE_DIR = fsSync.mkdtempSync(path.join(os.tmpdir(), 'rag2o-test-storage-'));
 process.env.JWT_SECRET = 'test-secret-0123456789abcdef-test';
 process.env.MIN_SIMILARITY = '0.12';
@@ -26,7 +20,6 @@ const { providers } = await import('../src/rag/providers.js');
 const { whenIdle } = await import('../src/services/ingestQueue.js');
 const { ChromaClient } = await import('chromadb');
 const { config } = await import('../src/config.js');
-const vectors = await import('../src/rag/vectorStore.js');
 
 // ---- fake providers -------------------------------------------------------------------------
 const DIM = 384;
@@ -60,26 +53,14 @@ export async function setup() {
   await mongoose.connect(process.env.MONGO_URI);
   await mongoose.connection.db.dropDatabase();
   await Promise.all(Object.values(mongoose.models).map((m) => m.syncIndexes()));
-  if (vectors.vectorBackend === 'atlas') {
-    // Dropping the database also dropped the vector search index: recreate it and wait until it is queryable.
-    vectors.resetVectorStore();
-    await vectors.initVectorStore();
-    const deadline = Date.now() + 180000;
-    while ((await vectors.indexStatus()).status !== 'ready') {
-      if (Date.now() > deadline) throw new Error('Atlas vector index did not become ready within 3 minutes');
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
 }
 
 export async function teardown() {
   await whenIdle();
-  if (vectors.vectorBackend === 'chroma') {
-    const chroma = new ChromaClient(config.chroma);
-    const Company = mongoose.model('Company');
-    for (const c of await Company.find()) {
-      try { await chroma.deleteCollection({ name: c.collectionName }); } catch {}
-    }
+  const chroma = new ChromaClient(config.chroma);
+  const Company = mongoose.model('Company');
+  for (const c of await Company.find()) {
+    try { await chroma.deleteCollection({ name: c.collectionName }); } catch {}
   }
   await mongoose.connection.db.dropDatabase();
   await mongoose.disconnect();
@@ -87,17 +68,6 @@ export async function teardown() {
 }
 
 export { whenIdle, mongoose };
-
-/** Waits until vectors written directly (not via the ingest pipeline) are returned by the search.
- *  Chroma is immediate; Atlas Vector Search indexes asynchronously. */
-export async function waitSearchable(collectionName, embedding, docId, timeoutMs = 60000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if ((await vectors.search(collectionName, embedding, 1, { docId: String(docId) })).length) return;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error(`vectors for ${docId} were not searchable within ${timeoutMs} ms`);
-}
 
 // ---- HTTP helpers -----------------------------------------------------------------------------
 /** A logged-in browser-like client (cookie jar + CSRF header). */

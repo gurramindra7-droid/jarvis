@@ -957,7 +957,3 @@ tr.detail > td { background: var(--bg-2); padding: 14px 16px 18px; }
   .ins-log-scroll tr.clickable td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }
   .ins-log-scroll tr.detail, .ins-log-scroll tr.detail > td { display: block; }
 }
-
-/* Server waking / unreachable notice */
-.server-banner { position: fixed; z-index: 90; top: 12px; left: 50%; transform: translateX(-50%); max-width: calc(100vw - 24px); display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 99px; background: var(--surface-raised); border: 1px solid var(--border); box-shadow: var(--shadow-lg); font-size: 13.5px; color: var(--text); animation: pop-down .2s var(--ease); }
-.server-banner.down { border-color: var(--warning-line); }

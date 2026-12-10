@@ -4,12 +4,10 @@ const BASE = import.meta.env.VITE_API_URL || '/api';
 const CSRF = { 'x-rag-csrf': '1' };
 
 export class ApiError extends Error {
-  constructor(status, message, code, requestId) {
-    // Server-side failures carry a short reference that also appears in the server log.
-    super(requestId && (status >= 500 || status === 0 || /^provider_/.test(code || '')) ? `${message} (Ref ${requestId})` : message);
+  constructor(status, message, code) {
+    super(message);
     this.status = status;
     this.code = code;
-    this.requestId = requestId;
   }
 }
 
@@ -18,70 +16,23 @@ const listeners = new Set();
 export const onUnauthorized = (fn) => (listeners.add(fn), () => listeners.delete(fn));
 const signalUnauthorized = (msg) => listeners.forEach((fn) => fn(msg));
 
-// ---- server availability ------------------------------------------------------------------------
-// The API host sleeps when idle (Render free tier) and takes up to a minute to wake. While a safe
-// (GET) request is being retried the app shows a calm "Waking up the server" state.
-// state: 'ok' | 'waking' | 'down'
-let serverState = 'ok';
-const serverListeners = new Set();
-export const getServerState = () => serverState;
-export const onServerState = (fn) => (serverListeners.add(fn), () => serverListeners.delete(fn));
-function setServerState(next) {
-  if (next === serverState) return;
-  serverState = next;
-  serverListeners.forEach((fn) => fn(next));
-}
-
-const WAKE_DELAYS = [1500, 2500, 4000, 6000, 8000, 10000, 12000, 15000]; // ~60 s in total
-const isWakeStatus = (status) => status === 502 || status === 503 || status === 504;
-const sleep = (ms, signal) => new Promise((resolve, reject) => {
-  const t = setTimeout(resolve, ms);
-  signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('Aborted', 'AbortError')); }, { once: true });
-});
-const WAKING_MESSAGE = 'The server is waking up or restarting. Wait a few seconds and try again.';
-
 async function request(path, { method = 'GET', body, signal, quiet401 = false } = {}) {
   const headers = { ...(method !== 'GET' ? CSRF : {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  // Only idempotent reads are retried automatically; a POST/PATCH/DELETE may already have run.
-  const retries = method === 'GET' ? WAKE_DELAYS : [];
-  for (let attempt = 0; ; attempt++) {
-    let res;
-    try {
-      res = await fetch(BASE + path, { method, headers, credentials: 'include', signal, body: body === undefined ? undefined : JSON.stringify(body) });
-    } catch (e) {
-      if (e.name === 'AbortError') throw e;
-      if (attempt < retries.length) {
-        setServerState('waking');
-        await sleep(retries[attempt], signal);
-        continue;
-      }
-      if (retries.length) setServerState('down');
-      throw new ApiError(0, method === 'GET' ? 'Cannot reach the server. Check your connection and try again.' : WAKING_MESSAGE, 'network');
-    }
-    const data = await res.json().catch(() => ({}));
-    // 502/503/504 without our JSON body come from the hosting proxy while the API sleeps or restarts.
-    const proxyError = isWakeStatus(res.status) && !data.requestId;
-    if (proxyError || (isWakeStatus(res.status) && data.code === 'db_unavailable')) {
-      if (attempt < retries.length) {
-        setServerState('waking');
-        await sleep(retries[attempt], signal);
-        continue;
-      }
-      if (retries.length) setServerState('down');
-      throw new ApiError(res.status, data.error || WAKING_MESSAGE, data.code || 'server_unavailable', data.requestId);
-    }
-    setServerState('ok');
-    if (!res.ok) {
-      if (res.status === 401 && !quiet401) signalUnauthorized(data.error);
-      throw new ApiError(res.status, data.error || `Request failed (${res.status})`, data.code, data.requestId);
-    }
-    return data;
+  let res;
+  try {
+    res = await fetch(BASE + path, { method, headers, credentials: 'include', signal, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
   }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && !quiet401) signalUnauthorized(data.error);
+    throw new ApiError(res.status, data.error || `Request failed (${res.status})`, data.code);
+  }
+  return data;
 }
-
-/** Pings the API (with the same wake-up retries) so a sleeping server starts waking immediately. */
-export const pingServer = () => request('/health').then(() => true, () => false);
 
 const qs = (params) => {
   const p = new URLSearchParams();
@@ -113,36 +64,26 @@ function uploadFiles(files, { accessPolicy, allowedGroups = [], allowedUsers = [
       } catch {}
       if (xhr.status === 401) signalUnauthorized(data.error);
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else if (isWakeStatus(xhr.status) && !data.requestId) reject(new ApiError(xhr.status, 'Upload failed: the server is waking up or restarting. Wait a moment, then upload again.', 'server_unavailable'));
-      else reject(new ApiError(xhr.status, data.error || `Upload failed (${xhr.status})`, data.code, data.requestId));
+      else reject(new ApiError(xhr.status, data.error || `Upload failed (${xhr.status})`));
     };
-    // Uploads are never retried automatically: the server may already have stored the files.
-    xhr.onerror = () => reject(new ApiError(0, 'Upload failed: cannot reach the server. It may be waking up; wait a moment, then upload again.', 'network'));
+    xhr.onerror = () => reject(new ApiError(0, 'Upload failed: cannot reach the server.'));
     xhr.send(form);
   });
 }
 
 /** Ask a question and stream the answer (Server-Sent Events over a POST response). */
 async function askStream({ question, conversationId }, { onMeta, onSources, onToken, signal }) {
-  // Never retried automatically: the question may already have been answered and saved.
-  let res;
-  try {
-    res = await fetch(`${BASE}/chat/ask`, {
-      method: 'POST',
-      credentials: 'include',
-      signal,
-      headers: { ...CSRF, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({ question, conversationId }),
-    });
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    throw new ApiError(0, 'Cannot reach the server. It may be waking up; wait a few seconds and ask again.', 'network');
-  }
+  const res = await fetch(`${BASE}/chat/ask`, {
+    method: 'POST',
+    credentials: 'include',
+    signal,
+    headers: { ...CSRF, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ question, conversationId }),
+  });
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) signalUnauthorized(data.error);
-    if (isWakeStatus(res.status) && !data.requestId) throw new ApiError(res.status, 'The server is waking up or restarting. Wait a few seconds and ask again.', 'server_unavailable');
-    throw new ApiError(res.status, data.error || `Request failed (${res.status})`, data.code, data.requestId);
+    throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -164,10 +105,10 @@ async function askStream({ question, conversationId }, { onMeta, onSources, onTo
       else if (event === 'sources') onSources?.(data);
       else if (event === 'token') onToken?.(data);
       else if (event === 'done') done = data;
-      else if (event === 'error') throw new ApiError(502, data.error, data.code, data.requestId);
+      else if (event === 'error') throw new ApiError(502, data.error);
     }
   }
-  if (!done) throw new ApiError(502, 'The answer was interrupted (the connection closed early). Please ask again.', 'stream_interrupted');
+  if (!done) throw new ApiError(502, 'The answer was interrupted. Please try again.');
   return done;
 }
 
